@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s), el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 let db,code='',admin=false,data=null,epoch=0,loading=false;
 let categoryFilter='All';
-let start='2026-12-19T15:00:00Z';
+let start='2026-12-19T14:00:00Z';
 const msg=(text,error=false)=>{ $('#status').textContent=text;$('#status').classList.toggle('error',error); };
 const fail=e=>e?.code==='23505'?'That entry already exists. Ask the organiser to change it.':e?.message||'Something went wrong. Please try again.';
 const field=(f,n)=>f.elements.namedItem(n);
@@ -15,6 +15,14 @@ countdown();setInterval(countdown,1000);
 for(let i=0;i<40;i++){const f=el('i',undefined,'flake');f.style.cssText=`left:${Math.random()*100}%;width:${2+Math.random()*3}px;height:3px;animation-duration:${10+Math.random()*18}s;animation-delay:-${Math.random()*28}s`;$('#snow').append(f);}
 function dateText(iso){return new Intl.DateTimeFormat('en-GB',{dateStyle:'full',timeStyle:'short',timeZone:'Europe/London'}).format(new Date(iso))+' · London time';}
 async function load(){const generation=epoch;const result=await rpc('party_load',{code});if(generation!==epoch)return;data=result;$('#gate').hidden=true;$('#family').hidden=false;render();}
+async function refreshPublicStart(){
+ if(!db||data)return;
+ const generation=epoch;
+ try{const value=await rpc('party_public_time',{});
+  if(generation!==epoch||data||typeof value!=='string'||!Number.isFinite(Date.parse(value)))return;
+  start=value;$('#partyDate').textContent=dateText(start);countdown();
+ }catch(e){/* Keep the last known event time during temporary connection failures. */}
+}
 function render(){const s=data.settings;const address=(s.address||'').trim();$('#partyAddress').textContent=address;$('#location').hidden=!address;$('#locationNav').hidden=!address;$('#heroAction').href='#bringing';$('#heroAction').textContent='Find something to bring';$('#directions').href=address?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address):'';start=s.starts_at;$('#partyName').textContent=s.name;document.title=s.name;$('#partyDate').textContent=dateText(start);countdown();
  const reserved=data.reservations.reduce((sum,r)=>sum+r.quantity,0);$('#neededCount').textContent=data.items.filter(i=>i.quantity>data.reservations.filter(r=>r.item_id===i.id).reduce((sum,r)=>sum+r.quantity,0)).length;$('#reservedCount').textContent=reserved;$('#extraCount').textContent=data.contributions.length;
  const categories=['All',...new Set(data.items.map(i=>i.category))];if(!categories.includes(categoryFilter))categoryFilter='All';const filters=$('#categoryFilters');filters.replaceChildren();for(const category of categories){const b=button(category,()=>{categoryFilter=category;render();},categoryFilter===category?'filter active':'filter');b.setAttribute('aria-pressed',String(categoryFilter===category));filters.append(b);}
@@ -50,8 +58,8 @@ $('#adminOpen').onclick=()=>{if(admin){$('#admin').hidden=false;$('#admin').scro
 $('#closeLogin').onclick=()=>$('#loginDialog').close();$('#closeReserve').onclick=()=>$('#reserveDialog').close();$('#closeAdmin').onclick=()=>$('#admin').hidden=true;
 async function lock(){epoch++;code='';admin=false;data=null;$('#heroAction').href='#gate';$('#heroAction').textContent='Explore the plans';$('#partyAddress').textContent='';$('#directions').href='';$('#location').hidden=true;$('#family').hidden=true;$('#gate').hidden=false;$('#admin').hidden=true;for(const s of ['#items','#posts','#contributions'])$(s).replaceChildren();for(const s of ['#settings','#itemForm','#postForm','#contribute','#login','#reserve'])$(s).reset();$('#reserveDialog').close();$('#loginDialog').close();if(db)await db.auth.signOut();msg('Locked. Enter the family code to return.');}
 $('#lock').onclick=()=>lock().catch(e=>msg(fail(e),true));$('#signout').onclick=()=>lock().catch(e=>msg(fail(e),true));
-try{const cfg=window.PARTY_CONFIG;if(!cfg||!cfg.url.startsWith('https://')||cfg.key.startsWith('YOUR_'))throw Error('Almost ready: the organiser needs to add the Supabase connection details to config.js.');if(!window.supabase)throw Error('Could not load the connection library. Check your internet connection and reload.');db=window.supabase.createClient(cfg.url,cfg.key,{auth:{persistSession:false,detectSessionInUrl:false,autoRefreshToken:true}});}catch(e){msg(fail(e),true);}
-setInterval(async()=>{if(!data||loading||document.hidden)return;loading=true;try{await load();}catch(e){if(e.code==='28000'){await lock();msg('The family code has changed. Ask the organiser for the new code.',true);}else msg('Could not refresh: '+fail(e),true);}finally{loading=false;}},15000);
+try{const cfg=window.PARTY_CONFIG;if(!cfg||!cfg.url.startsWith('https://')||cfg.key.startsWith('YOUR_'))throw Error('Almost ready: the organiser needs to add the Supabase connection details to config.js.');if(!window.supabase)throw Error('Could not load the connection library. Check your internet connection and reload.');db=window.supabase.createClient(cfg.url,cfg.key,{auth:{persistSession:false,detectSessionInUrl:false,autoRefreshToken:true}});void refreshPublicStart();}catch(e){msg(fail(e),true);}
+setInterval(async()=>{if(loading||document.hidden)return;if(!data){await refreshPublicStart();return;}loading=true;try{await load();}catch(e){if(e.code==='28000'){await lock();msg('The family code has changed. Ask the organiser for the new code.',true);}else msg('Could not refresh: '+fail(e),true);}finally{loading=false;}},15000);
 
 $('#itemSearch').addEventListener('input',()=>{if(data)render();});
 $('#availableOnly').addEventListener('change',()=>{if(data)render();});
